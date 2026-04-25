@@ -1,0 +1,777 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover, user-scalable=no">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<title>Re-chorded</title>
+<style>
+  @import url('https://fonts.googleapis.com/css2?family=Share+Tech+Mono&family=VT323&display=swap');
+
+  :root {
+    --bg: #07000f;
+    --purple-deep: #12002a;
+    --purple-mid: #3d1060;
+    --purple-bright: #8b2fc9;
+    --purple-glow: #bf5fff;
+    --accent: #ff3cac;
+    --accent2: #00e5ff;
+    --text: #e0c8ff;
+    --text-dim: #6a4a89;
+    --grid: rgba(139,47,201,0.12);
+
+    /*responsive sizing vars to be overridden by JS*/
+    --hud-h: 64px;
+    --chord-fs: 50px;
+    --label-fs: 11px;
+    --sublabel-fs: 10px;
+  }
+
+  * { margin:0; padding:0; box-sizing:border-box; -webkit-tap-highlight-color: transparent; }
+
+  html, body {
+    background: var(--bg);
+    color: var(--text);
+    font-family: 'Share Tech Mono', monospace;
+    overflow: hidden;
+    height: 100%;
+    width: 100%;
+    /*iOS safe areas*/
+    padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
+  }
+
+  body {
+    display: flex;
+    flex-direction: column;
+    height: 100dvh; /*mobile*/
+    width: 100dvw;
+  }
+
+  /*loading*/
+  #loading {
+    position: fixed; inset: 0; background: var(--bg);
+    z-index: 999; display: flex; flex-direction: column;
+    align-items: center; justify-content: center; gap: clamp(10px, 2.5vw, 20px);
+    padding: 20px;
+  }
+  #loading h1 {
+    font-family: 'VT323', monospace;
+    font-size: clamp(28px, 7vw, 58px);
+    color: var(--purple-glow); letter-spacing: clamp(2px, 1vw, 6px);
+    text-shadow: 0 0 30px var(--purple-bright), 0 0 60px var(--purple-mid);
+    text-align: center;
+  }
+  #loading p {
+    font-size: clamp(9px, 2vw, 14px);
+    color: var(--text-dim); letter-spacing: clamp(1px, 0.5vw, 3px);
+    text-align: center;
+  }
+  #lbar-wrap {
+    width: clamp(160px, 50vw, 280px); height: 3px;
+    background: var(--purple-deep); border: 1px solid var(--purple-mid);
+    overflow: hidden;
+  }
+  #lbar {
+    height: 100%; background: var(--purple-glow);
+    box-shadow: 0 0 8px var(--purple-glow); width: 0%; transition: width 0.4s;
+  }
+  #lstatus {
+    font-size: clamp(9px, 1.8vw, 12px);
+    color: var(--text-dim); letter-spacing: clamp(1px, 0.5vw, 2px);
+    text-align: center;
+  }
+
+  /*hud*/
+  #hud {
+    position: relative; z-index: 50;
+    height: var(--hud-h);
+    flex-shrink: 0;
+    background: linear-gradient(180deg,rgba(7,0,15,0.97) 0%,rgba(7,0,15,0.5) 100%);
+    border-bottom: 1px solid rgba(61,16,96,0.8);
+    display: flex; align-items: center; justify-content: space-between;
+    padding: 0 clamp(8px, 2.5vw, 24px);
+    gap: 4px;
+  }
+
+  #chord-name {
+    font-family: 'VT323', monospace;
+    font-size: var(--chord-fs);
+    color: var(--purple-glow); letter-spacing: clamp(1px, 0.8vw, 4px);
+    text-shadow: 0 0 16px var(--purple-bright);
+    min-width: 0; flex: 1;
+    text-align: center;
+    transition: color 0.1s, text-shadow 0.1s;
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  }
+  #chord-name.lit {
+    color: #fff;
+    text-shadow: 0 0 8px var(--accent), 0 0 24px var(--purple-glow), 0 0 50px var(--purple-bright);
+  }
+
+  .hud-side {
+    display: flex; flex-direction: column;
+    gap: clamp(2px, 0.5vh, 4px);
+    flex-shrink: 0;
+    min-width: clamp(60px, 15vw, 130px);
+  }
+  .hud-side.right { align-items: flex-end; }
+
+  .hand-ind {
+    font-size: var(--label-fs);
+    letter-spacing: clamp(0.5px, 0.3vw, 1.5px);
+    color: var(--text-dim);
+    display: flex; align-items: center; gap: clamp(3px, 0.6vw, 6px);
+    white-space: nowrap;
+  }
+  .hand-ind.right { flex-direction: row-reverse; }
+
+  .hand-sublabel {
+    font-size: var(--sublabel-fs);
+    color: var(--text-dim);
+    margin-left: clamp(6px, 1.5vw, 13px);
+    white-space: nowrap;
+  }
+  .hud-side.right .hand-sublabel { margin-left: 0; margin-right: clamp(6px, 1.5vw, 13px); }
+
+  .dot {
+    width: clamp(5px, 1.2vw, 7px);
+    height: clamp(5px, 1.2vw, 7px);
+    border-radius: 50%;
+    background: var(--text-dim); transition: all 0.2s;
+    flex-shrink: 0;
+  }
+  .dot.on { background: var(--accent2); box-shadow: 0 0 6px var(--accent2); }
+
+  #chord-center {
+    display: flex; flex-direction: column; align-items: center;
+    gap: 1px; flex: 1; min-width: 0;
+  }
+
+  #sustain-tag {
+    font-size: clamp(8px, 1.8vw, 11px);
+    color: var(--accent); letter-spacing: clamp(1px, 0.4vw, 2px);
+    text-shadow: 0 0 8px var(--accent); opacity: 0; transition: opacity 0.2s;
+    text-align: center; white-space: nowrap;
+  }
+  #sustain-tag.show { opacity: 1; }
+
+  /*main stuff*/
+  #main {
+    flex: 1; position: relative; overflow: hidden;
+    min-height: 0; /*flex shrink*/
+  }
+
+  video {
+    position: absolute; inset: 0;
+    width: 100%; height: 100%; object-fit: cover;
+    transform: scaleX(-1);
+    opacity: 0.3;
+    filter: brightness(0.55) contrast(1.3) saturate(0.3);
+  }
+
+  canvas {
+    position: absolute; inset: 0;
+    width: 100%; height: 100%;
+    display: block;
+  }
+  .scan {
+    position: fixed; inset: 0; pointer-events: none; z-index: 200;
+    background: repeating-linear-gradient(
+      0deg, transparent, transparent 2px,
+      rgba(0,0,0,0.05) 2px, rgba(0,0,0,0.05) 4px
+    );
+  }
+  .grid-bg {
+    position: fixed; inset: 0; pointer-events: none; z-index: 1;
+    background-image:
+      linear-gradient(var(--grid) 1px, transparent 1px),
+      linear-gradient(90deg, var(--grid) 1px, transparent 1px);
+    background-size: clamp(24px, 5vw, 40px) clamp(24px, 5vw, 40px);
+  }
+
+  #corner-tl, #corner-tr, #corner-bl, #corner-br {
+    position: fixed; z-index: 300;
+    width: clamp(12px, 2.5vw, 20px);
+    height: clamp(12px, 2.5vw, 20px);
+    border-color: var(--purple-mid); border-style: solid;
+  }
+  #corner-tl { top: var(--hud-h); left: 0; border-width: 1px 0 0 1px; }
+  #corner-tr { top: var(--hud-h); right: 0; border-width: 1px 1px 0 0; }
+  #corner-bl { bottom: 0; left: 0; border-width: 0 0 1px 1px; }
+  #corner-br { bottom: 0; right: 0; border-width: 0 1px 1px 0; }
+ #orient-hint {
+    display: none;
+    position: fixed; bottom: 12px; left: 50%; transform: translateX(-50%);
+    font-size: 10px; color: var(--text-dim); letter-spacing: 1.5px;
+    z-index: 400; text-align: center;
+    background: rgba(7,0,15,0.7); padding: 4px 10px;
+    border: 1px solid var(--purple-mid);
+    white-space: nowrap;
+  }
+
+  /*show hint only on narrow portrait screens*/
+  @media (max-width: 500px) and (orientation: portrait) {
+    #orient-hint { display: block; }
+    .hand-sublabel { display: none; } /*save space on small screens*/
+  }
+
+  /*very small screens: compress HUD labels*/
+  @media (max-width: 380px) {
+    .hand-ind span:last-child { display: none; }
+    .hand-ind { gap: 4px; }
+  }
+</style>
+</head>
+<body>
+
+<!--loading stuff-->
+<div id="loading">
+  <h1> RE-CHORDED </h1>
+  <p>INITIALIZING VISION ENGINE</p>
+  <div id="lbar-wrap"><div id="lbar"></div></div>
+  <div id="lstatus">LOADING MEDIAPIPE...</div>
+</div>
+
+<div class="grid-bg"></div>
+<div class="scan"></div>
+<div id="corner-tl"></div><div id="corner-tr"></div>
+<div id="corner-bl"></div><div id="corner-br"></div>
+<!--header-->
+<div id="hud">
+  <div class="hud-side">
+    <div class="hand-ind">
+      <span class="dot" id="dot-l"></span>
+      <span>LEFT HAND CONTROLS CHORD QUALITY</span>
+    </div>
+    <div class="hand-sublabel">MOVE INDEX FINGER</div>
+  </div>
+
+  <div id="chord-center">
+    <div id="chord-name">── ──</div>
+    <div id="sustain-tag">WILL SUSTAIN CHORD</div>
+  </div>
+
+  <div class="hud-side right">
+    <div class="hand-ind right">
+      <span class="dot" id="dot-r"></span>
+      <span>RIGHT HAND CONTROLS CHORD ROOT</span>
+    </div>
+    <div class="hand-sublabel" style="text-align:right;">MOVE INDEX FINGER</div>
+  </div>
+</div>
+
+<div id="main">
+  <video id="vid" autoplay playsinline muted></video>
+  <canvas id="cv"></canvas>
+</div>
+
+<div id="orient-hint">LANDSCAPE MODE IS RECOMMENDED</div>
+
+<script src="https://cdn.jsdelivr.net/npm/@mediapipe/hands@0.4.1675469240/hands.js" crossorigin="anonymous"></script>
+<script src="https://cdn.jsdelivr.net/npm/@mediapipe/camera_utils@0.3.1675466862/camera_utils.js" crossorigin="anonymous"></script>
+
+<script>
+//sizing stuff
+function applyResponsiveSizing() {
+  const vw = window.innerWidth;
+  const vh = window.innerHeight;
+  const isPortrait = vh > vw;
+  const isMobile = vw < 600;
+  const isTablet = vw >= 600 && vw < 1024;
+  const root = document.documentElement;
+
+  let hudH, chordFs, labelFs, subLabelFs;
+
+  if (isMobile) {
+    hudH = isPortrait ? 52 : 48;
+    chordFs = isPortrait ? `clamp(28px,10vw,40px)` : `clamp(24px,6vh,38px)`;
+    labelFs = '10px';
+    subLabelFs = '9px';
+  } else if (isTablet) {
+    hudH = 58;
+    chordFs = '44px';
+    labelFs = '11px';
+    subLabelFs = '10px';
+  } else {
+    hudH = 64;
+    chordFs = '50px';
+    labelFs = '11px';
+    subLabelFs = '10px';
+  }
+
+  root.style.setProperty('--hud-h', hudH + 'px');
+  root.style.setProperty('--chord-fs', chordFs);
+  root.style.setProperty('--label-fs', labelFs);
+  root.style.setProperty('--sublabel-fs', subLabelFs);
+
+  //update corner positions dynamically
+  ['corner-tl','corner-tr'].forEach(id => {
+    document.getElementById(id).style.top = hudH + 'px';
+  });
+
+  return { hudH, isPortrait, isMobile, isTablet };
+}
+
+//constants
+const NOTES    = ['C','C#','D','D#','E','F','F#','G','G#','A','A#','B'];
+const QUALITIES = ['Major','Minor','7th','Maj7','Min7','Open 5th','Dim','Aug'];
+const INTERVALS = {
+  'Major':    [0,4,7],
+  'Minor':    [0,3,7],
+  '7th':      [0,4,7,10],
+  'Maj7':     [0,4,7,11],
+  'Min7':     [0,3,7,10],
+  'Open 5th': [0,7,12],
+  'Dim':      [0,3,6],
+  'Aug':      [0,4,8],
+};
+const BASE_FREQS = {
+  C:261.63,'C#':277.18,D:293.66,'D#':311.13,E:329.63,
+  F:349.23,'F#':369.99,G:392.00,'G#':415.30,A:440.00,'A#':466.16,B:493.88
+};
+
+//audio
+let actx = null, masterGain = null;
+let activeOscs = [];
+let currentKey = '';
+
+function initAudio() {
+  if (actx) { if (actx.state === 'suspended') actx.resume(); return; }
+  actx = new (window.AudioContext || window.webkitAudioContext)();
+  masterGain = actx.createGain();
+  masterGain.gain.value = 0.8;
+  const delay = actx.createDelay(0.5);
+  delay.delayTime.value = 0.32;
+  const revGain = actx.createGain();
+  revGain.gain.value = 0.1;
+  masterGain.connect(delay);
+  delay.connect(revGain);
+  revGain.connect(actx.destination);
+  masterGain.connect(actx.destination);
+}
+
+function noteFreq(semis, oct=4) {
+  return BASE_FREQS[NOTES[semis % 12]] * Math.pow(2, oct - 4);
+}
+
+function buildFreqs(rootIdx, quality) {
+  return (INTERVALS[quality] || [0,4,7]).map(i => {
+    const s = rootIdx + i;
+    return noteFreq(s % 12, 4 + Math.floor(s / 12));
+  });
+}
+
+function playChord(freqs) {
+  stopChord(false);
+  initAudio();
+  if (!actx || actx.state === 'suspended') { actx && actx.resume(); return; }
+  activeOscs = freqs.map(freq => {
+    const g = actx.createGain();
+    g.gain.setValueAtTime(0, actx.currentTime);
+    g.gain.linearRampToValueAtTime(0.2 / freqs.length, actx.currentTime + 0.06);
+    g.connect(masterGain);
+    const o1 = actx.createOscillator(); o1.type = 'triangle'; o1.frequency.value = freq;
+    const o2 = actx.createOscillator(); o2.type = 'sine'; o2.frequency.value = freq * 1.0025;
+    o1.connect(g); o2.connect(g); o1.start(); o2.start();
+    return { o1, o2, g };
+  });
+}
+
+function stopChord(fade=true) {
+  if (!actx) return;
+  const t = actx.currentTime;
+  activeOscs.forEach(({ o1, o2, g }) => {
+    if (fade) {
+      g.gain.cancelScheduledValues(t);
+      g.gain.setValueAtTime(g.gain.value, t);
+      g.gain.linearRampToValueAtTime(0, t + 0.3);
+      setTimeout(() => { try{o1.stop();o2.stop();}catch(e){} }, 350);
+    } else { try{o1.stop();o2.stop();}catch(e){} }
+  });
+  if (!fade) activeOscs = [];
+}
+
+//state
+const S = {
+  rightLm: null, leftLm: null,
+  rs: {x:0,y:0}, ls: {x:0,y:0},
+  rootIdx: -1, qualIdx: -1,
+  rightUp: false, leftUp: false,
+  rightClosed: false, leftClosed: false,
+  playing: false, sustained: false,
+};
+const ALPHA = 0.42;
+function smth(p, nx, ny) { p.x += ALPHA*(nx-p.x); p.y += ALPHA*(ny-p.y); }
+
+//hand geo
+function extended(lm, tip, pip) { return lm[tip].y < lm[pip].y - 0.035; }
+function indexUp(lm)   { return extended(lm, 8, 6); }
+function handClosed(lm){ return !extended(lm,12,10) && !extended(lm,16,14) && !extended(lm,20,18); }
+
+//responsiv wheel geo
+function getWheels(W, H) {
+  const isPortrait = H > W;
+  const minDim = Math.min(W, H);
+
+  if (isPortrait) {
+    //stack: quality (left hand) on top half, root (right hand) on bottom half
+    const r = minDim * 0.33;
+    return {
+      right: { cx: W*0.5, cy: H*0.73, r, dead: r*0.12 },  // root   — bottom
+      left:  { cx: W*0.5, cy: H*0.27, r, dead: r*0.12 },  // quality — top
+      portrait: true,
+    };
+  } else {
+    //side by side
+    const r = Math.min(W, H) * 0.275;
+    return {
+      right: { cx: W*0.73, cy: H*0.5, r, dead: r*0.12 },
+      left:  { cx: W*0.27, cy: H*0.5, r, dead: r*0.12 },
+      portrait: false,
+    };
+  }
+}
+
+function pointToSlice(x, y, cx, cy, slices) {
+  const dx=x-cx, dy=y-cy;
+  const dist = Math.sqrt(dx*dx+dy*dy);
+  const angle = Math.atan2(dy, dx);
+  const norm = ((angle + Math.PI/2) + 2*Math.PI) % (2*Math.PI);
+  return { dist, slice: Math.floor(norm / (2*Math.PI/slices)) };
+}
+
+//canvas
+const cv = document.getElementById('cv');
+const c  = cv.getContext('2d');
+
+function resizeCanvas() {
+  const main = document.getElementById('main');
+  cv.width  = main.clientWidth  || window.innerWidth;
+  cv.height = main.clientHeight || (window.innerHeight - parseInt(getComputedStyle(document.documentElement).getPropertyValue('--hud-h')));
+}
+
+function drawWheel(wx, W, H, wheels) {
+  const isRight = wx === 'right';
+  const w = wheels[wx];
+  const slices = isRight ? 12 : 8;
+  const labels = isRight ? NOTES : QUALITIES;
+  const activeSlice = isRight ? S.rootIdx : S.qualIdx;
+  const col = isRight ? '#ff3cac' : '#bf5fff';
+  const fillCol = isRight ? 'rgba(255,60,172,0.28)' : 'rgba(191,95,255,0.28)';
+  const sliceAngle = (2*Math.PI)/slices;
+
+  //adaptive font size (based on radius)
+  const baseFontSize = Math.max(8, w.r * (slices === 12 ? 0.093 : 0.10));
+
+  for (let i=0; i<slices; i++) {
+    const sa = -Math.PI/2 + i*sliceAngle;
+    const ea = sa + sliceAngle;
+    const active = i === activeSlice;
+
+    c.beginPath(); c.moveTo(w.cx, w.cy); c.arc(w.cx,w.cy,w.r,sa,ea); c.closePath();
+    c.fillStyle = active ? fillCol : 'rgba(18,0,42,0.5)';
+    c.fill();
+    c.strokeStyle = active ? col : 'rgba(61,16,96,0.55)';
+    c.lineWidth = active ? 2 : 0.7;
+    c.stroke();
+
+    //label
+    const ma = sa + sliceAngle*0.5;
+    const lx = w.cx + Math.cos(ma)*w.r*0.67;
+    const ly = w.cy + Math.sin(ma)*w.r*0.67;
+    c.save();
+    c.font = `${baseFontSize}px 'Share Tech Mono', monospace`;
+    c.textAlign = 'center'; c.textBaseline = 'middle';
+    c.fillStyle = active ? '#fff' : 'rgba(200,170,240,0.6)';
+    if (active) { c.shadowColor = col; c.shadowBlur = 8; }
+    c.fillText(labels[i], lx, ly);
+    c.restore();
+  }
+
+  //outer ring
+  c.beginPath(); c.arc(w.cx,w.cy,w.r,0,Math.PI*2);
+  c.strokeStyle = col; c.lineWidth = 1.2; c.globalAlpha = 0.5; c.stroke(); c.globalAlpha = 1;
+
+  //dead zone
+  c.beginPath(); c.arc(w.cx,w.cy,w.dead,0,Math.PI*2);
+  c.fillStyle = 'rgba(7,0,15,0.92)'; c.fill();
+  c.strokeStyle = col; c.lineWidth = 1.5; c.globalAlpha = 0.6; c.stroke(); c.globalAlpha = 1;
+
+  //center pip
+  c.beginPath(); c.arc(w.cx,w.cy,3,0,Math.PI*2);
+  c.fillStyle = col; c.fill();
+
+  //label below (or above for portrait top wheel)
+  const labelOffset = w.r + Math.max(13, w.r*0.08);
+  const labelY = wheels.portrait && !isRight
+    ? w.cy - labelOffset   
+    : w.cy + labelOffset;
+
+  c.font = `${Math.max(8, w.r*0.073)}px 'Share Tech Mono', monospace`;
+  c.fillStyle = 'rgba(122,90,153,0.7)';
+  c.textAlign = 'center';
+  c.fillText(isRight ? 'ROOT' : 'QUALITY', w.cx, labelY);
+}
+
+const HAND_CONNECTIONS = [
+  [0,1],[1,2],[2,3],[3,4],[0,5],[5,6],[6,7],[7,8],
+  [0,9],[9,10],[10,11],[11,12],[0,13],[13,14],[14,15],[15,16],
+  [0,17],[17,18],[18,19],[19,20],[5,9],[9,13],[13,17],
+];
+
+function drawSkeleton(lm, W, H, col) {
+  c.save();
+  c.strokeStyle = col; c.lineWidth = 1.1; c.globalAlpha = 0.28;
+  HAND_CONNECTIONS.forEach(([a,b]) => {
+    c.beginPath();
+    c.moveTo((1-lm[a].x)*W, lm[a].y*H);
+    c.lineTo((1-lm[b].x)*W, lm[b].y*H);
+    c.stroke();
+  });
+  c.restore();
+}
+
+function drawTracker(x, y, col, closed) {
+  const s = Math.max(10, Math.min(cv.width, cv.height) * 0.022);
+  c.save();
+  if (closed) {
+    c.beginPath(); c.arc(x,y,s*1.4,0,Math.PI*2);
+    c.strokeStyle = col; c.lineWidth = 1.5; c.globalAlpha = 0.4; c.stroke(); c.globalAlpha = 1;
+  }
+  c.strokeStyle = col; c.lineWidth = 1.5; c.globalAlpha = 0.85;
+  const g = s*0.28;
+  c.beginPath();
+  c.moveTo(x-s,y); c.lineTo(x-g,y);
+  c.moveTo(x+g,y); c.lineTo(x+s,y);
+  c.moveTo(x,y-s); c.lineTo(x,y-g);
+  c.moveTo(x,y+g); c.lineTo(x,y+s);
+  c.stroke();
+  c.beginPath(); c.arc(x,y,closed?s*0.5:s*0.29,0,Math.PI*2);
+  c.fillStyle = col; c.globalAlpha = 1; c.fill();
+  if (!closed) {
+    c.beginPath(); c.arc(x,y,s*0.72,0,Math.PI*2);
+    c.strokeStyle = col; c.lineWidth = 1; c.globalAlpha = 0.4; c.stroke();
+  }
+  c.restore();
+}
+
+function renderFrame(W, H) {
+  c.clearRect(0,0,W,H);
+  const wheels = getWheels(W, H);
+
+  if (wheels.portrait) {
+    //horizontal divider in portrait
+    c.save();
+    c.strokeStyle = 'rgba(61,16,96,0.3)'; c.lineWidth = 1; c.setLineDash([5,10]);
+    c.beginPath(); c.moveTo(0,H*0.5); c.lineTo(W,H*0.5); c.stroke();
+    c.restore();
+  } else {
+    //vertical divider in landscape
+    c.save();
+    c.strokeStyle = 'rgba(61,16,96,0.3)'; c.lineWidth = 1; c.setLineDash([5,10]);
+    c.beginPath(); c.moveTo(W/2,0); c.lineTo(W/2,H); c.stroke();
+    c.restore();
+  }
+
+  drawWheel('right', W, H, wheels);
+  drawWheel('left',  W, H, wheels);
+
+  if (S.rightLm) drawSkeleton(S.rightLm, W, H, '#ff3cac');
+  if (S.leftLm)  drawSkeleton(S.leftLm,  W, H, '#bf5fff');
+  if (S.rightLm) drawTracker(S.rs.x, S.rs.y, '#ff3cac', S.rightClosed);
+  if (S.leftLm)  drawTracker(S.ls.x, S.ls.y, '#bf5fff', S.leftClosed);
+}
+
+//ui stuff 
+const nameEl    = document.getElementById('chord-name');
+const sustainEl = document.getElementById('sustain-tag');
+const dotR      = document.getElementById('dot-r');
+const dotL      = document.getElementById('dot-l');
+
+function updateUI() {
+  dotR.className = 'dot' + (S.rightLm ? ' on' : '');
+  dotL.className = 'dot' + (S.leftLm  ? ' on' : '');
+  sustainEl.className = S.sustained ? 'show' : '';
+
+  if (S.rootIdx >= 0 && S.qualIdx >= 0) {
+    const r = NOTES[S.rootIdx];
+    const q = QUALITIES[S.qualIdx];
+    const key = `${r}-${q}`;
+    nameEl.textContent = `${r} ${q}`;
+
+    if (S.playing && !S.sustained) {
+      nameEl.classList.add('lit');
+      if (key !== currentKey) {
+        currentKey = key;
+        playChord(buildFreqs(S.rootIdx, q));
+      }
+    } else if (S.sustained) {
+      nameEl.classList.add('lit');
+    } else {
+      nameEl.classList.remove('lit');
+      stopChord(true); currentKey = '';
+    }
+  } else {
+    nameEl.textContent = '── ──';
+    nameEl.classList.remove('lit');
+    if (!S.sustained) { stopChord(true); currentKey = ''; }
+  }
+}
+
+//processing hand
+function processResults(res, W, H) {
+  S.rightLm = null; S.leftLm = null;
+  S.rootIdx = -1; S.qualIdx = -1;
+  S.rightUp = false; S.leftUp = false;
+  S.rightClosed = false; S.leftClosed = false;
+
+  if (!res.multiHandLandmarks || res.multiHandLandmarks.length === 0) {
+    S.playing = false; S.sustained = false;
+    updateUI(); return;
+  }
+
+  const wheels = getWheels(W, H);
+  const rw = wheels.right, lw = wheels.left;
+  const mirX = x => (1-x)*W;
+  const scY  = y => y*H;
+
+  res.multiHandLandmarks.forEach((lm, i) => {
+    const label = res.multiHandedness[i].label;
+    //mirroring
+
+    if (label === 'Left') {
+      S.rightLm = lm;
+      smth(S.rs, mirX(lm[8].x), scY(lm[8].y));
+      S.rightUp = indexUp(lm);
+      S.rightClosed = handClosed(lm);
+      if (S.rightUp) {
+        const { dist, slice } = pointToSlice(S.rs.x, S.rs.y, rw.cx, rw.cy, 12);
+        if (dist > rw.dead && dist < rw.r * 1.18) S.rootIdx = slice;
+      }
+    } else {
+      S.leftLm = lm;
+      smth(S.ls, mirX(lm[8].x), scY(lm[8].y));
+      S.leftUp = indexUp(lm);
+      S.leftClosed = handClosed(lm);
+      if (S.leftUp) {
+        const { dist, slice } = pointToSlice(S.ls.x, S.ls.y, lw.cx, lw.cy, 8);
+        if (dist > lw.dead && dist < lw.r * 1.18) S.qualIdx = slice;
+      }
+    }
+  });
+
+  const sustainNow = S.rightClosed || S.leftClosed;
+  if (sustainNow && (S.rootIdx >= 0 && S.qualIdx >= 0 || S.sustained)) {
+    S.sustained = true;
+  } else if (!sustainNow) {
+    S.sustained = false;
+  }
+
+  S.playing = S.rootIdx >= 0 && S.qualIdx >= 0 && !S.sustained;
+  updateUI();
+}
+
+//init
+async function init() {
+  const lbar    = document.getElementById('lbar');
+  const lstatus = document.getElementById('lstatus');
+
+  //audio unlock
+  const unlockAudio = () => { initAudio(); };
+  ['click','touchstart','keydown','pointerdown'].forEach(ev =>
+    document.addEventListener(ev, unlockAudio, { once: true, passive: true })
+  );
+
+  //applying responsive sizing immediately
+  applyResponsiveSizing();
+  resizeCanvas();
+
+  window.addEventListener('resize', () => {
+    applyResponsiveSizing();
+    resizeCanvas();
+  });
+  window.addEventListener('orientationchange', () => {
+    setTimeout(() => { applyResponsiveSizing(); resizeCanvas(); }, 200);
+  });
+
+  lbar.style.width = '25%';
+  lstatus.textContent = 'LOADING HAND MODEL...';
+
+  const vid = document.getElementById('vid');
+
+  let hands;
+  try {
+    hands = new Hands({
+      locateFile: f => `https://cdn.jsdelivr.net/npm/@mediapipe/hands@0.4.1675469240/${f}`
+    });
+  } catch(e) { lstatus.textContent = 'ERR: ' + e.message; return; }
+
+  hands.setOptions({
+    maxNumHands: 2,
+    modelComplexity: 1,
+    minDetectionConfidence: 0.5,
+    minTrackingConfidence: 0.4,
+  });
+
+  hands.onResults(res => {
+    processResults(res, cv.width, cv.height);
+    renderFrame(cv.width, cv.height);
+  });
+
+  lbar.style.width = '55%';
+  lstatus.textContent = 'REQUESTING CAMERA...';
+
+  try {
+    //on mobile, prefer environment camera if rear-facing not desired
+    //facingMode: 'user' for front-facing (selfie) camera
+    const stream = await navigator.mediaDevices.getUserMedia({
+      video: {
+        width:  { ideal: 1280, min: 480 },
+        height: { ideal: 720,  min: 360 },
+        frameRate: { ideal: 30, min: 15 },
+        facingMode: 'user',
+      }
+    });
+    vid.srcObject = stream;
+    await new Promise(r => { vid.onloadedmetadata = r; });
+    await vid.play();
+  } catch(e) {
+    lstatus.textContent = 'CAMERA ERR: ' + e.message; return;
+  }
+
+  lbar.style.width = '80%';
+  lstatus.textContent = 'WARMING UP MODEL...';
+
+  try { await hands.send({ image: vid }); } catch(e) {}
+
+  //use lower res on mobile to maintain framerate
+  const isMobile = window.innerWidth < 600;
+  const camW = isMobile ? 640  : 1280;
+  const camH = isMobile ? 480  : 720;
+
+  const cam = new Camera(vid, {
+    onFrame: async () => { await hands.send({ image: vid }); },
+    width: camW, height: camH,
+  });
+  await cam.start();
+
+  lbar.style.width = '100%';
+  lstatus.textContent = 'READY';
+
+  //silent until user interaction unlocks
+  setTimeout(() => { try { initAudio(); } catch(e){} }, 200);
+
+  setTimeout(() => {
+    document.getElementById('loading').style.display = 'none';
+  }, 500);
+}
+
+init().catch(e => {
+  document.getElementById('lstatus').textContent = 'FATAL: ' + e.message;
+  console.error(e);
+});
+</script>
+</body>
+</html>
